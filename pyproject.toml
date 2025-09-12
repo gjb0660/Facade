@@ -1,0 +1,116 @@
+[project]
+name = "facade"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy==1.26.4",
+    "PySide6==6.8.3",
+    "opencv-python==4.10.0.84",
+    "opencv-contrib-python==4.10.0.84",
+]
+
+[tool.pyright]
+include = [
+    "src",
+    "tests",
+]
+exclude = [
+    "**/node_modules",
+    "**/__pycache__",
+]
+ignore = [
+    "*:/**/Python*/Lib",
+    "**/qml",
+]
+typeCheckingMode = "basic"
+reportCallIssue = "none"
+reportOperatorIssue = "none"
+reportAttributeAccessIssue = "none"
+# 未知类型变量相关
+reportMissingParameterType = "none"
+reportMissingTypeArgument = "none"
+reportUnknownArgumentType = "none"
+reportUnknownLambdaType = "none"
+reportUnknownMemberType = "none"
+reportUnknownParameterType = "none"
+reportUnknownVariableType = "none"
+# 导入相关
+reportInvalidStubStatement = "warning"
+reportMissingTypeStubs = "warning"
+
+[[tool.pyright.executionEnvironments]]
+root = "src"
+typeCheckingMode = "strict"
+# 类型检查相关
+reportCallIssue = "warning"
+reportOperatorIssue = "warning"
+reportAttributeAccessIssue = "warning"
+# 未注解函数相关
+reportUntypedClassDecorator = "error"
+reportUntypedFunctionDecorator = "error"
+# 导入相关
+reportDuplicateImport = "error"
+reportImportCycles = "error"
+reportShadowedImports = "error"
+# 代码质量 & 冗余相关
+reportConstantRedefinition = "warning"
+reportDeprecated = "warning"
+reportUninitializedInstanceVariable = "warning"
+reportUnusedClass = "warning"
+reportUnusedFunction = "warning"
+reportUnusedImport = "warning"
+reportUnusedVariable = "warning"
+reportUnreachable = "warning"
+reportUnnecessaryCast = "warning"
+reportUnnecessaryComparison = "warning"
+reportUnnecessaryContains = "warning"
+reportUnnecessaryIsInstance = "warning"
+reportUnnecessaryTypeIgnoreComment = "warning"
+
+[[tool.pyright.executionEnvironments]]
+root = "tests"
+extraPaths = ["src"]
+
+[tool.mypy]
+cache_dir = ".mypy_cache"
+check_untyped_defs = true
+# disallow_any_generics = true
+# disallow_incomplete_defs = true
+# disallow_subclassing_any = true
+# disallow_untyped_calls = true
+disallow_untyped_decorators = true
+# disallow_untyped_defs = true
+no_implicit_optional = true
+no_implicit_reexport = true
+pretty = true
+show_column_numbers = true
+show_error_codes = true
+show_error_context = true
+strict_equality = true
+warn_redundant_casts = true
+warn_return_any = true
+warn_unreachable = true
+warn_unused_configs = true
+warn_unused_ignores = true
+
+[tool.ruff]
+line-length = 88
+select = [
+    "F", # pyflakes
+    "E", # pycodestyle errors
+    "W", # pycodestyle warnings
+    "I", # isort
+    # "UP",   # pyupgrade
+    # "N", # pep8-naming
+    # "PL",   # pylint
+    "PERF", # pyperf
+    # "RUF",  # ruff
+]
+ignore = [
+    "E501", # line too long
+]
+unfixable = [
+    "F401", # module imported but unused
+]

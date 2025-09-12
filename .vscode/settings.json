@@ -1,0 +1,21 @@
+{
+    "qt-qml.qmlls.additionalImportPaths": [
+        ".venv/Lib/site-packages/PySide6/qml",
+    ],
+    "qt-qml.qmlls.useQmlImportPathEnvVar": true,
+    "terminal.integrated.env.windows": {
+        "PYTHONPATH": ".",
+    },
+    "files.readonlyInclude": {
+        ".venv/**": true,
+    },
+    "python.testing.unittestArgs": [
+        "-v",
+        "-s",
+        "./tests",
+        "-p",
+        "test_*.py"
+    ],
+    "python.testing.pytestEnabled": false,
+    "python.testing.unittestEnabled": true
+}
