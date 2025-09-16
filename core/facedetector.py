@@ -1,41 +1,115 @@
+from typing import TypedDict
+
 import cv2
 import numpy as np
 
-face_cascade = cv2.CascadeClassifier(
-    "models/haarcascades/haarcascade_frontalface_default.xml"
-)
+
+class FaceDetector:
+    class Params(TypedDict):
+        scaleFactor: float
+        minNeighbors: int
+
+    _model: str
+    _face_cascade: cv2.CascadeClassifier
+    _parameters: Params
+
+    def __init__(self):
+        self._model = "haarcascade_frontalface_default"
+        self._face_cascade = cv2.CascadeClassifier(
+            f"models/haarcascades/{self._model}.xml"
+        )
+        self._parameters = FaceDetector.Params(
+            scaleFactor=1.1,
+            minNeighbors=3,
+        )
+
+    @property
+    def model(self):
+        return self._model
+
+    @model.setter
+    def model(self, model: str):
+        if self._model == model:
+            return
+
+        self._model = model
+        self._face_cascade = cv2.CascadeClassifier(f"models/haarcascades/{model}.xml")
+
+    @property
+    def face_cascade(self):
+        return self._face_cascade
+
+    @property
+    def prarmeters(self) -> Params:
+        return self._parameters
+
+    @prarmeters.setter
+    def prarmeters(self, params: dict):
+        for key, value in params.items():
+            if key not in self._parameters:
+                print(f"server: Error 'got an unexpected keyword parameter '{key}'")
+                continue
+            self._parameters[key] = value
+
+    def detect(self, img: cv2.typing.MatLike):
+        scaleFactor = self._parameters["scaleFactor"]
+        minNeighbors = self._parameters["minNeighbors"]
+        faces = self._face_cascade.detectMultiScale(
+            img,
+            scaleFactor,
+            minNeighbors,
+            flags=cv2.CASCADE_DO_CANNY_PRUNING,
+        )
+        return faces
+
+
+detector = FaceDetector()
 
 
 def release():
     cv2.destroyAllWindows()
-    global face_cascade
-    del face_cascade
+    global detector
+    del detector
 
 
-def _resize_image_to_suitable(image, target_width=1080, target_height=960):
-    (h, w) = image.shape[:2]
+def get_detector() -> FaceDetector:
+    return detector
+
+
+def _resize_image_to_suitable(
+    img: cv2.typing.MatLike, implicit_width=1080, implicit_height=960
+):
+    h, w = img.shape[:2]
     if w > h:
-        if target_width > w:
-            return image
-        ratio = target_width / float(w)
-        new_height = int(h * ratio)
-        new_width = target_width
+        if implicit_width > w:
+            return img
+        ratio = implicit_width / float(w)
+        height = int(h * ratio)
+        width = implicit_width
     else:
-        if target_height > h:
-            return image
-        ratio = target_height / float(h)
-        new_width = int(w * ratio)
-        new_height = target_height
-    return cv2.resize(image, (new_width, new_height))
+        if implicit_height > h:
+            return img
+        ratio = implicit_height / float(h)
+        width = int(w * ratio)
+        height = implicit_height
+    return cv2.resize(img, (width, height))
 
 
-def detect_faces(file: str):
+def open_image(file: str):
     img = cv2.imdecode(np.fromfile(file, dtype=np.uint8), cv2.IMREAD_COLOR)
     img = _resize_image_to_suitable(img)
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    faces = face_cascade.detectMultiScale(gray, scaleFactor=1.3, minNeighbors=6)
+    return img
 
-    for i, (x, y, w, h) in enumerate(faces):
+
+def detect_faces(img: str | cv2.typing.MatLike):
+    if isinstance(img, str):
+        img = open_image(img)
+
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    faces = detector.detect(gray)
+
+    for i, face in enumerate(faces):
+        x, y, w, h = face
         cv2.rectangle(img, (x, y), (x + w, y + h), (255, 255, 0), 2)
         print(f"faces detected: [{i + 1}] {x=}, {y=}, {w=}, {h=}")
 
