@@ -21,7 +21,7 @@ Window {
         showDirs: false
 
         onStatusChanged: {
-            console.log("folderModel status changed: " + status);
+            // console.log("folderModel status changed: " + status);
             if (status === FolderListModel.Ready) {
                 inputModels.setDefaultFile("haarcascade_frontalface_default");
             }
@@ -118,7 +118,7 @@ Window {
 
             TextField {
                 id: inputFiles
-                placeholderText: qsTr("请输入发送的内容")
+                placeholderText: qsTr("请输入文件路径")
                 background.implicitWidth: root.width - 160
 
                 focus: true

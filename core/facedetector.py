@@ -1,4 +1,4 @@
-from typing import TypedDict
+from typing import Callable, TypedDict
 
 import cv2
 import numpy as np
@@ -63,13 +63,77 @@ class FaceDetector:
         return faces
 
 
+class CameraManager:
+    _index: int
+    _capture: cv2.VideoCapture
+    _worker: Callable[[cv2.typing.MatLike], bool]
+
+    def __init__(self):
+        self._index = -1
+        self._capture = None
+        self._worker = None
+
+    def activate(self, index: int):
+        if self._index == index:
+            return
+
+        if self._capture is not None:
+            self._capture.release()
+            self._index = -1
+            self._capture = None
+            self._worker = None
+
+        if index < 0:
+            return
+
+        cap = cv2.VideoCapture(index)
+        if not cap.isOpened():
+            raise IOError("server: Error opening video stream or file")
+        self._index = index
+        self._capture = cap
+
+    def get_active(self) -> cv2.VideoCapture:
+        assert self._capture is not None, "server: No active capture"
+        return self._capture
+
+    def set_size(self, width: int, height: int):
+        assert self._capture is not None, "server: No active capture"
+        self._capture.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+        self._capture.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+
+    def dump(self):
+        cap = self.get_active()
+        print("server: ==== CAPTURE PROPERTIES  ====")
+        print(f"server:  FRAME_WIDTH    = {cap.get(cv2.CAP_PROP_FRAME_WIDTH)}")
+        print(f"server:  FRAME_HEIGHT   = {cap.get(cv2.CAP_PROP_FRAME_HEIGHT)}")
+        print(f"server:  FPS            = {cap.get(cv2.CAP_PROP_FPS)}")
+        print(f"server:  FOURCC         = {cap.get(cv2.CAP_PROP_FOURCC)}")
+        print(f"server:  FRAME_COUNT    = {cap.get(cv2.CAP_PROP_FRAME_COUNT)}")
+        print("server: ============================")
+
+    def process(self, worker: Callable[[cv2.typing.MatLike], bool]):
+        print(f"server: start processing {worker}")
+        cap = self.get_active()
+        self._worker = worker
+        while self._worker == worker:
+            ret, frame = cap.read()
+            if not ret:
+                break
+            frame = cv2.flip(frame, 1)  # 左右翻转
+            if not worker(frame):
+                break
+        self._worker = None
+        print(f"server: stop processing {worker}")
+
+
 detector = FaceDetector()
+camera = CameraManager()
 
 
 def release():
     cv2.destroyAllWindows()
-    global detector
-    del detector
+    global detector, camera
+    del detector, camera
 
 
 def get_detector() -> FaceDetector:
@@ -101,9 +165,11 @@ def open_image(file: str):
     return img
 
 
-def detect_faces(img: str | cv2.typing.MatLike):
+def detect_faces_in_image(img: str | cv2.typing.MatLike):
     if isinstance(img, str):
         img = open_image(img)
+
+    camera.activate(-1)  # 关闭摄像头
 
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     faces = detector.detect(gray)
@@ -115,3 +181,38 @@ def detect_faces(img: str | cv2.typing.MatLike):
 
     cv2.namedWindow("faces", cv2.WINDOW_AUTOSIZE)
     cv2.imshow("faces", img)
+
+
+def detect_faces_in_video(index: int):
+    if camera._index == index:
+        return
+    camera.activate(index)
+    camera.set_size(1280, 720)
+    camera.dump()
+
+    cv2.namedWindow("faces", cv2.WINDOW_AUTOSIZE)
+
+    def detect_frame(frame: cv2.typing.MatLike):
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        faces = detector.detect(gray)
+
+        for x, y, w, h in faces:
+            cv2.rectangle(frame, (x, y), (x + w, y + h), (255, 255, 0), 2)
+
+        cv2.imshow("faces", frame)
+        if cv2.waitKey(5) > 0:
+            cv2.destroyWindow("faces")
+            return False
+        return True
+
+    camera.process(detect_frame)
+    camera.activate(-1)
+
+
+def detect_faces(url: str):
+    if url.isdigit():
+        detect_faces_in_video(int(url))
+    elif url:
+        detect_faces_in_image(url)
+    else:
+        raise TypeError("server: Supported only files and video stream")

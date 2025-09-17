@@ -11,9 +11,8 @@ from core.facedetector import detect_faces, get_detector
 
 
 class ApplicationContext(QObject):
-    def __init__(self, engine: QQmlApplicationEngine) -> None:
-        super().__init__(engine.rootObjects()[0])
-        engine.rootContext().setContextProperty("appContext", self)
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
         self.paramsChanged.emit(get_detector().prarmeters)
 
     @Slot(QUrl, result=str)
@@ -53,10 +52,13 @@ def main():
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     QQuickStyle.setStyle("Fusion")
     app = QGuiApplication(sys.argv)
-    engine = QQmlApplicationEngine("qml/main.qml")
+    engine = QQmlApplicationEngine()
+    context = ApplicationContext(app)
+
+    engine.rootContext().setContextProperty("appContext", context)
+    engine.load("qml/main.qml")
     if not engine.rootObjects():
         sys.exit(-1)
-    ApplicationContext(engine)
     sys.exit(app.exec())
 
 
