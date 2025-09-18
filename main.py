@@ -7,12 +7,11 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 
-from core.facedetector import detect_faces, get_detector
+from core.facedetector import detect_faces, get_detector, release
 
 
 class ApplicationContext(QObject):
-    def __init__(self, parent: QObject | None = None) -> None:
-        super().__init__(parent)
+    def setDefault(self):
         self.paramsChanged.emit(get_detector().prarmeters)
 
     @Slot(QUrl, result=str)
@@ -52,13 +51,16 @@ def main():
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     QQuickStyle.setStyle("Fusion")
     app = QGuiApplication(sys.argv)
-    engine = QQmlApplicationEngine()
+    app.aboutToQuit.connect(release)
     context = ApplicationContext(app)
 
+    engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("appContext", context)
     engine.load("qml/main.qml")
     if not engine.rootObjects():
         sys.exit(-1)
+
+    context.setDefault()
     sys.exit(app.exec())
 
 

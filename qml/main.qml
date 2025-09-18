@@ -66,8 +66,6 @@ Window {
                 displayText: folderModel.humanReadable(currentText)
                 textRole: "fileBaseName"
 
-                KeyNavigation.down: inputFiles
-                onAccepted: inputFiles.focus = true
                 onActivated: appContext.model = currentText
 
                 function setDefaultFile(file: string) {
@@ -100,6 +98,8 @@ Window {
                 onValueModified: appContext.params = {
                     "scaleFactor": value / factor
                 }
+                ToolTip.visible: hovered
+                ToolTip.text: "scaleFactor"
             }
             SpinBox {
                 id: inputMinNeighbors
@@ -111,6 +111,8 @@ Window {
                 onValueModified: appContext.params = {
                     "minNeighbors": value
                 }
+                ToolTip.visible: hovered
+                ToolTip.text: "minNeighbors"
             }
         }
         Row {
@@ -118,11 +120,10 @@ Window {
 
             TextField {
                 id: inputFiles
-                placeholderText: qsTr("请输入文件路径")
+                placeholderText: qsTr("请输入文件路径或设备编号")
                 background.implicitWidth: root.width - 160
 
                 focus: true
-                KeyNavigation.up: inputModels
                 onAccepted: appContext.commit(text)
             }
             Button {

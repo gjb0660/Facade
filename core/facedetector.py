@@ -1,4 +1,5 @@
 from typing import Callable, TypedDict
+from urllib.parse import parse_qsl, urlparse
 
 import cv2
 import numpy as np
@@ -92,6 +93,11 @@ class CameraManager:
         self._index = index
         self._capture = cap
 
+    def is_alive(self, index=-1) -> bool:
+        if index < 0:
+            return self._index >= 0
+        return self._index == index
+
     def get_active(self) -> cv2.VideoCapture:
         assert self._capture is not None, "server: No active capture"
         return self._capture
@@ -112,10 +118,9 @@ class CameraManager:
         print("server: ============================")
 
     def process(self, worker: Callable[[cv2.typing.MatLike], bool]):
-        print(f"server: start processing {worker}")
         cap = self.get_active()
         self._worker = worker
-        while self._worker == worker:
+        while self._worker is worker:
             ret, frame = cap.read()
             if not ret:
                 break
@@ -123,7 +128,6 @@ class CameraManager:
             if not worker(frame):
                 break
         self._worker = None
-        print(f"server: stop processing {worker}")
 
 
 detector = FaceDetector()
@@ -131,9 +135,10 @@ camera = CameraManager()
 
 
 def release():
+    camera.activate(-1)
     cv2.destroyAllWindows()
-    global detector, camera
-    del detector, camera
+    global detector
+    del detector
 
 
 def get_detector() -> FaceDetector:
@@ -184,8 +189,9 @@ def detect_faces_in_image(img: str | cv2.typing.MatLike):
 
 
 def detect_faces_in_video(index: int):
-    if camera._index == index:
+    if camera.is_alive(index):
         return
+
     camera.activate(index)
     camera.set_size(1280, 720)
     camera.dump()
@@ -205,14 +211,61 @@ def detect_faces_in_video(index: int):
             return False
         return True
 
+    print(f"faces detected: video {index} start")
     camera.process(detect_frame)
-    camera.activate(-1)
+    print(f"faces detected: video {index} stop!")
+    camera.activate(-1)  # 关闭摄像头
 
 
-def detect_faces(url: str):
-    if url.isdigit():
-        detect_faces_in_video(int(url))
-    elif url:
-        detect_faces_in_image(url)
+def parse_query(qs: str) -> dict[str, bool | int | str]:
+    result = {}
+    for key, value in parse_qsl(qs, keep_blank_values=True):
+        if value == "":
+            result[key] = True
+        elif value[0].isdigit() or (value[0] == "-" and value[1].isdigit()):
+            result[key] = int(value)
+        else:
+            result[key] = value
+    return result
+
+
+def detect_faces_in_url(url: str):
+    parsed_url = urlparse(url)
+    print("server: urlparse:", parsed_url)
+
+    if parsed_url.scheme == "file":
+        if parsed_url.netloc:
+            file = "//" + parsed_url.netloc + parsed_url.path
+        elif (
+            len(parsed_url.path) > 2
+            and parsed_url.path[0] == "/"
+            and parsed_url.path[2] == ":"
+        ):
+            file = parsed_url.path[1:]
+        else:
+            file = parsed_url.path
+        detect_faces_in_image(file)
+        return
+
+    if parsed_url.scheme == "camera":
+        detect_faces_in_video(int(parsed_url.netloc))
+        return
+
+    raise TypeError("server: Supported only files and video stream")
+
+
+def detect_faces(path_or_url: str):
+    # 设备编号
+    if path_or_url.isdigit():
+        detect_faces_in_video(int(path_or_url))
+
+    # UNC 路径 (网络共享)
+    elif path_or_url.startswith("//"):
+        detect_faces_in_image(path_or_url)
+
+    # Windows 盘符路径
+    elif len(path_or_url) > 1 and path_or_url[1] == ":":
+        detect_faces_in_image(path_or_url)
+
     else:
-        raise TypeError("server: Supported only files and video stream")
+        return detect_faces_in_url(path_or_url)
