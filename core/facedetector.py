@@ -5,6 +5,85 @@ import cv2
 import numpy as np
 
 
+class EyesDetector:
+    _eye_cascade: cv2.CascadeClassifier
+    _eyeglasses_cascade: cv2.CascadeClassifier
+    _lefteye_cascade: cv2.CascadeClassifier
+    _righteye_cascade: cv2.CascadeClassifier
+    scaleFactor: float
+    minNeighbors: int
+
+    def __init__(self):
+        self._eye_cascade = cv2.CascadeClassifier(
+            "models/haarcascades/haarcascade_eye.xml"
+        )
+        self._eyeglasses_cascade = cv2.CascadeClassifier(
+            "models/haarcascades/haarcascade_eye_tree_eyeglasses.xml"
+        )
+        self._lefteye_cascade = cv2.CascadeClassifier(
+            "models/haarcascades/haarcascade_lefteye_2splits.xml"
+        )
+        self._righteye_cascade = cv2.CascadeClassifier(
+            "models/haarcascades/haarcascade_righteye_2splits.xml"
+        )
+        self.scaleFactor = 1.1
+        self.minNeighbors = 3
+
+    @property
+    def prarmeters(self) -> dict:
+        return {
+            "scaleFactor": self.scaleFactor,
+            "minNeighbors": self.minNeighbors,
+        }
+
+    @prarmeters.setter
+    def prarmeters(self, params: dict):
+        if params.get("scaleFactor"):
+            self.scaleFactor = params["scaleFactor"]
+        if params.get("minNeighbors"):
+            self.minNeighbors = params["minNeighbors"]
+
+    def detect(self, img: cv2.typing.MatLike):
+        h, w = img.shape[:2]
+        eyes = self._eye_cascade.detectMultiScale(
+            img,
+            self.scaleFactor,
+            self.minNeighbors,
+            flags=cv2.CASCADE_DO_CANNY_PRUNING,
+            minSize=(int(w / 5), int(h / 5)),
+        )
+        return eyes
+
+    def detect_glasses(self, img: cv2.typing.MatLike):
+        h, w = img.shape[:2]
+        eyeglasses = self._eyeglasses_cascade.detectMultiScale(
+            img,
+            self.scaleFactor,
+            self.minNeighbors,
+            flags=cv2.CASCADE_DO_CANNY_PRUNING,
+            minSize=(int(w / 5), int(h / 5)),
+        )
+        return eyeglasses
+
+    def detect_2splits(self, img: cv2.typing.MatLike):
+        h, w = img.shape[:2]
+        lefteye = self._lefteye_cascade.detectMultiScale(
+            img,
+            self.scaleFactor,
+            self.minNeighbors,
+            flags=cv2.CASCADE_DO_CANNY_PRUNING,
+            minSize=(int(w / 5), int(h / 5)),
+        )
+        righteye = self._righteye_cascade.detectMultiScale(
+            img,
+            self.scaleFactor,
+            self.minNeighbors,
+            flags=cv2.CASCADE_DO_CANNY_PRUNING,
+            minSize=(int(w / 5), int(h / 5)),
+        )
+        return lefteye, righteye
+
+
 class FaceDetector:
     class Params(TypedDict):
         scaleFactor: float
@@ -13,6 +92,7 @@ class FaceDetector:
     _model: str
     _face_cascade: cv2.CascadeClassifier
     _parameters: Params
+    eyes: EyesDetector
 
     def __init__(self):
         self._model = "haarcascade_frontalface_default"
@@ -20,9 +100,10 @@ class FaceDetector:
             f"models/haarcascades/{self._model}.xml"
         )
         self._parameters = FaceDetector.Params(
-            scaleFactor=1.1,
-            minNeighbors=3,
+            scaleFactor=1.3,
+            minNeighbors=5,
         )
+        self.eyes = EyesDetector()
 
     @property
     def model(self):
@@ -184,6 +265,22 @@ def detect_faces_in_image(img: str | cv2.typing.MatLike):
         cv2.rectangle(img, (x, y), (x + w, y + h), (255, 255, 0), 2)
         print(f"faces detected: [{i + 1}] {x=}, {y=}, {w=}, {h=}")
 
+        if not hasattr(detector, "eyes"):
+            continue
+
+        eyes = detector.eyes.detect_glasses(gray[y : y + h, x : x + w])
+
+        for j, eye in enumerate(eyes):
+            ex, ey, ew, eh = eye
+            cv2.rectangle(
+                img,
+                (x + ex, y + ey),
+                (x + ex + ew, y + ey + eh),
+                (0, 255, 255),
+                2,
+            )
+            print(f"faces detected: [{i + 1}][{j + 1}] {ex=}, {ey=}, {ew=}, {eh=}")
+
     cv2.namedWindow("faces", cv2.WINDOW_AUTOSIZE)
     cv2.imshow("faces", img)
 
@@ -204,6 +301,19 @@ def detect_faces_in_video(index: int):
 
         for x, y, w, h in faces:
             cv2.rectangle(frame, (x, y), (x + w, y + h), (255, 255, 0), 2)
+
+            if not hasattr(detector, "eyes"):
+                continue
+
+            eyes = detector.eyes.detect_glasses(gray[y : y + h, x : x + w])
+            for ex, ey, ew, eh in eyes:
+                cv2.rectangle(
+                    frame,
+                    (x + ex, y + ey),
+                    (x + ex + ew, y + ey + eh),
+                    (0, 255, 255),
+                    2,
+                )
 
         cv2.imshow("faces", frame)
         if cv2.waitKey(5) > 0:
