@@ -12,7 +12,7 @@ from core.facedetector import detect_faces, get_detector, release
 
 class ApplicationContext(QObject):
     def setDefault(self):
-        self.paramsChanged.emit(get_detector().prarmeters)
+        self.paramsChanged.emit(get_detector().parameters)
 
     @Slot(QUrl, result=str)
     def toLocalFile(self, url: QUrl) -> str:
@@ -26,12 +26,12 @@ class ApplicationContext(QObject):
         get_detector().model = url
 
     def getParams(self):
-        return get_detector().prarmeters
+        return get_detector().parameters
 
     def setParams(self, params: dict):
         print(f"server: Parameters '{params}'")
-        get_detector().prarmeters = params
-        self.paramsChanged.emit(get_detector().prarmeters)
+        get_detector().parameters = params
+        self.paramsChanged.emit(get_detector().parameters)
 
     paramsChanged = Signal(dict)
     model = Property(str, getModel, setModel)

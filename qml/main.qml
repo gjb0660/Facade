@@ -7,7 +7,7 @@ import Qt.labs.folderlistmodel
 // qmllint disable unqualified
 
 Window {
-    id: root
+    id: window
 
     width: 360
     height: 120
@@ -16,7 +16,8 @@ Window {
 
     FolderListModel {
         id: folderModel
-        folder: Qt.resolvedUrl("../models/haarcascades", root)
+
+        folder: Qt.resolvedUrl("../models/haarcascades", window)
         nameFilters: ["*.xml"]
         showDirs: false
 
@@ -27,10 +28,30 @@ Window {
             }
         }
         function humanReadable(text: string): string {
-            return text.replace("haarcascade_frontalface_", qsTr("级联分类器:正脸:"));
+            text = text.replace("haarcascade_", qsTr("级联分类器:"));
+            if (text.includes("eye")) {
+                text = text.replace("lefteye", qsTr("左眼"));
+                text = text.replace("righteye", qsTr("右眼"));
+                text = text.replace("eye", qsTr("眼睛"));
+                text = text.replace("_tree_eyeglasses", qsTr(":带眼镜"));
+                text = text.replace("_", ":");
+            } else if (text.includes("face")) {
+                text = text.replace("frontalface", qsTr("正脸"));
+                text = text.replace("profileface", qsTr("侧脸"));
+                text = text.replace("frontalcatface", qsTr("猫脸"));
+                text = text.replace("_", ":");
+            } else if (text.includes("smile")) {
+                text = text.replace("smile", qsTr("微笑"));
+                text = text.replace("_", ":");
+            } else if (text.includes("body")) {
+                text = text.replace("fullbody", qsTr("全身"));
+                text = text.replace("upperbody", qsTr("上半身"));
+                text = text.replace("lowerbody", qsTr("下半身"));
+                text = text.replace("_", ":");
+            }
+            return text;
         }
     }
-
     FileDialog {
         id: fileDialog
         title: qsTr("选择文件")
@@ -40,13 +61,15 @@ Window {
             inputFiles.accepted();
         }
     }
-
     Connections {
         target: appContext
         function onParamsChanged(params) {
             console.log("params changed: " + JSON.stringify(params));
-            inputScaleFactor.value = params.scaleFactor * inputScaleFactor.factor;
-            inputMinNeighbors.value = params.minNeighbors;
+            scaleFactor.value = params.scaleFactor * scaleFactor.factor;
+            minNeighbors.value = params.minNeighbors;
+            detectEyes.checked = true;
+            detectSmile.checked = false;
+            detectProfile.checked = false;
             if (inputFiles.text)
                 inputFiles.accepted();
         }
@@ -61,7 +84,8 @@ Window {
 
             ComboBox {
                 id: inputModels
-                implicitWidth: root.width - 160
+
+                implicitWidth: window.width - 160
                 model: folderModel
                 displayText: folderModel.humanReadable(currentText)
                 textRole: "fileBaseName"
@@ -73,7 +97,8 @@ Window {
                 }
             }
             SpinBox {
-                id: inputScaleFactor
+                id: scaleFactor
+
                 implicitWidth: 50
                 from: 1.1 * factor
                 to: 3.0 * factor
@@ -102,7 +127,8 @@ Window {
                 ToolTip.text: "scaleFactor"
             }
             SpinBox {
-                id: inputMinNeighbors
+                id: minNeighbors
+
                 implicitWidth: 50
                 from: 1
                 to: 10
@@ -120,9 +146,8 @@ Window {
 
             TextField {
                 id: inputFiles
+                implicitWidth: window.width - 160
                 placeholderText: qsTr("请输入文件路径或设备编号")
-                background.implicitWidth: root.width - 160
-
                 focus: true
                 onAccepted: appContext.commit(text)
             }
@@ -137,5 +162,57 @@ Window {
                 onClicked: inputFiles.accepted()
             }
         }
+    }
+    Pane {
+        id: advancedPanels
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        visible: false
+
+        Row {
+            anchors.fill: parent
+
+            CheckBox {
+                id: detectEyes
+                text: qsTr("检测眼睛")
+                onToggled: appContext.params = {
+                    "detectEyes": checked
+                }
+            }
+            CheckBox {
+                id: detectSmile
+                text: qsTr("检测笑容")
+                onToggled: appContext.params = {
+                    "detectSmile": checked
+                }
+            }
+            CheckBox {
+                id: detectProfile
+                text: qsTr("检测侧脸")
+                onToggled: appContext.params = {
+                    "detectProfile": checked
+                }
+            }
+            Item {
+                width: 5
+                height: 1
+            }
+            TextField {
+                id: advancedParams
+                anchors.verticalCenter: parent.verticalCenter
+                implicitWidth: parent.width - 250
+                placeholderText: qsTr("其他参数")
+                onAccepted: appContext.params = {
+                    "advancedParams": text
+                }
+            }
+        }
+    }
+    ToolButton {
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        text: advancedPanels.visible ? "⇲" : "⇱"
+        onClicked: advancedPanels.visible = !advancedPanels.visible
     }
 }

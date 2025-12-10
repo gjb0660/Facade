@@ -1,109 +1,169 @@
-from typing import Callable, TypedDict
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass, field, replace
+from typing import Callable, Literal, Optional, Sequence, TypedDict, get_type_hints
 from urllib.parse import parse_qsl, urlparse
 
 import cv2
 import numpy as np
 
 
-class EyesDetector:
-    _eye_cascade: cv2.CascadeClassifier
-    _eyeglasses_cascade: cv2.CascadeClassifier
-    _lefteye_cascade: cv2.CascadeClassifier
-    _righteye_cascade: cv2.CascadeClassifier
+class CascadePreset(TypedDict, total=False):
     scaleFactor: float
     minNeighbors: int
+    flags: int
+    minSize: Optional[float]
+    maxSize: Optional[float]
 
-    def __init__(self):
-        self._eye_cascade = cv2.CascadeClassifier(
-            "models/haarcascades/haarcascade_eye.xml"
-        )
-        self._eyeglasses_cascade = cv2.CascadeClassifier(
-            "models/haarcascades/haarcascade_eye_tree_eyeglasses.xml"
-        )
-        self._lefteye_cascade = cv2.CascadeClassifier(
-            "models/haarcascades/haarcascade_lefteye_2splits.xml"
-        )
-        self._righteye_cascade = cv2.CascadeClassifier(
-            "models/haarcascades/haarcascade_righteye_2splits.xml"
-        )
-        self.scaleFactor = 1.1
-        self.minNeighbors = 3
 
-    @property
-    def prarmeters(self) -> dict:
-        return {
-            "scaleFactor": self.scaleFactor,
-            "minNeighbors": self.minNeighbors,
+@dataclass(frozen=True)
+class CascadeConfig:
+    model: str = "haarcascade_frontalface_default"
+    enabled: bool = True
+    defaults: CascadePreset = field(default_factory=CascadePreset)
+
+
+@dataclass(kw_only=True)
+class CascadeParams:
+    scaleFactor: float = 1.3
+    minNeighbors: int = 5
+    flags: int = cv2.CASCADE_DO_CANNY_PRUNING
+    minSize: Optional[float] = None
+    maxSize: Optional[float] = None
+
+
+def _check_field_match():
+    preset_fields = set(get_type_hints(CascadePreset).keys())
+    params_fields = set(get_type_hints(CascadeParams).keys())
+
+    if preset_fields != params_fields:
+        missing_in_preset = params_fields - preset_fields
+        missing_in_params = preset_fields - params_fields
+        raise TypeError(
+            "CascadePreset and CascadeParams fields mismatch:\n"
+            f"  Missing in CascadePreset: {missing_in_preset or '{}'}\n"
+            f"  Missing in CascadeParams: {missing_in_params or '{}'}"
+        )
+
+
+# Run check at import time
+_check_field_match()
+
+
+_MODEL_IDENTIFIER_RE = re.compile(r"^[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)*$")
+
+
+class Globals:
+    # 静态配置
+    class Config:
+        defaults: CascadePreset = {
+            "scaleFactor": 1.3,
+            "minNeighbors": 5,
+            "flags": cv2.CASCADE_DO_CANNY_PRUNING,
+        }
+        cascades: dict[str, CascadeConfig] = {
+            "face.frontalface": CascadeConfig(
+                model="haarcascade_frontalface_default",
+                defaults={"scaleFactor": 1.3, "minNeighbors": 5},
+            ),
+            "face.profileface": CascadeConfig(
+                model="haarcascade_profileface",
+                enabled=False,
+                defaults={},
+            ),
+            "eye.glasses": CascadeConfig(
+                model="haarcascade_eye_tree_eyeglasses",
+                defaults={"scaleFactor": 1.1, "minNeighbors": 3, "minSize": 0.2},
+            ),
+            "mouth.smile": CascadeConfig(
+                model="haarcascade_smile",
+                enabled=False,
+                defaults={},
+            ),
         }
 
-    @prarmeters.setter
-    def prarmeters(self, params: dict):
-        if params.get("scaleFactor"):
-            self.scaleFactor = params["scaleFactor"]
-        if params.get("minNeighbors"):
-            self.minNeighbors = params["minNeighbors"]
+    # 动态参数
+    class Params:
+        # base params
+        mode: Literal["simple", "cascades"] = "simple"
 
-    def detect(self, img: cv2.typing.MatLike):
-        h, w = img.shape[:2]
-        eyes = self._eye_cascade.detectMultiScale(
-            img,
-            self.scaleFactor,
-            self.minNeighbors,
-            flags=cv2.CASCADE_DO_CANNY_PRUNING,
-            minSize=(int(w / 5), int(h / 5)),
+        # simple mode
+        primary: Literal["face", "eye", "mouth"] = "face"
+
+        # cascades mode
+        cascades: dict[str, CascadeParams] = {}
+
+    @staticmethod
+    def getPreset(name: str) -> CascadeConfig:
+        if name not in Globals.Config.cascades:
+            available = ", ".join(Globals.Config.cascades.keys())
+            raise KeyError(f"Unknown cascade preset: {name}. Available: [{available}]")
+
+        return replace(
+            Globals.Config.cascades[name],
+            defaults={
+                **Globals.Config.defaults,
+                **Globals.Config.cascades[name].defaults,
+            },
         )
-        return eyes
 
-    def detect_glasses(self, img: cv2.typing.MatLike):
-        h, w = img.shape[:2]
-        eyeglasses = self._eyeglasses_cascade.detectMultiScale(
-            img,
-            self.scaleFactor,
-            self.minNeighbors,
-            flags=cv2.CASCADE_DO_CANNY_PRUNING,
-            minSize=(int(w / 5), int(h / 5)),
+    @staticmethod
+    def createConfig(
+        model: str, overrides: Optional[CascadePreset] = None
+    ) -> CascadeConfig:
+        # 安全检查，避免路径攻击
+        if not _MODEL_IDENTIFIER_RE.match(model):
+            raise ValueError(f"Invalid model: '{model}'.")
+
+        if overrides is None:
+            overrides = {}
+
+        return CascadeConfig(
+            model=model,
+            enabled=True,
+            defaults={
+                **Globals.Config.defaults,
+                **overrides,
+            },
         )
-        return eyeglasses
 
-    def detect_2splits(self, img: cv2.typing.MatLike):
-        h, w = img.shape[:2]
-        lefteye = self._lefteye_cascade.detectMultiScale(
-            img,
-            self.scaleFactor,
-            self.minNeighbors,
-            flags=cv2.CASCADE_DO_CANNY_PRUNING,
-            minSize=(int(w / 5), int(h / 5)),
-        )
-        righteye = self._righteye_cascade.detectMultiScale(
-            img,
-            self.scaleFactor,
-            self.minNeighbors,
-            flags=cv2.CASCADE_DO_CANNY_PRUNING,
-            minSize=(int(w / 5), int(h / 5)),
-        )
-        return lefteye, righteye
+    @staticmethod
+    def getParams(name: str, config: Optional[CascadeConfig] = None) -> CascadeParams:
+        if name in Globals.Params.cascades:
+            return Globals.Params.cascades[name]
+
+        if config is None:
+            params = CascadeParams()
+        else:
+            params = CascadeParams(**config.defaults)
+
+        Globals.Params.cascades[name] = params
+        return params
+
+    @staticmethod
+    def buildArgs(w: int, h: int, params: CascadeParams):
+        args = {
+            "scaleFactor": params.scaleFactor,
+            "minNeighbors": params.minNeighbors,
+            "flags": params.flags,
+        }
+        if params.minSize is not None:
+            args["minSize"] = (int(w * params.minSize), int(h * params.minSize))
+        if params.maxSize is not None:
+            args["maxSize"] = (int(w * params.maxSize), int(h * params.maxSize))
+        return args
 
 
-class FaceDetector:
-    class Params(TypedDict):
-        scaleFactor: float
-        minNeighbors: int
-
+class Detector:
     _model: str
-    _face_cascade: cv2.CascadeClassifier
-    _parameters: Params
-    eyes: EyesDetector
+    _cascade: cv2.CascadeClassifier
+    _parameters: CascadeParams
 
-    def __init__(self):
-        self._model = "haarcascade_frontalface_default"
-        self._face_cascade = cv2.CascadeClassifier(
-            f"models/haarcascades/{self._model}.xml"
-        )
-        self._parameters = FaceDetector.Params(
-            scaleFactor=1.3,
-            minNeighbors=5,
-        )
-        self.eyes = EyesDetector()
+    def __init__(self, model: str, params: CascadeParams):
+        self._model = model
+        self._cascade = cv2.CascadeClassifier(f"models/haarcascades/{self._model}.xml")
+        self._parameters = params
 
     @property
     def model(self):
@@ -115,37 +175,172 @@ class FaceDetector:
             return
 
         self._model = model
-        self._face_cascade = cv2.CascadeClassifier(f"models/haarcascades/{model}.xml")
+        self._cascade = cv2.CascadeClassifier(f"models/haarcascades/{self._model}.xml")
 
     @property
-    def face_cascade(self):
-        return self._face_cascade
+    def cascade(self):
+        return self._cascade
 
     @property
-    def prarmeters(self) -> Params:
-        return self._parameters
+    def parameters(self) -> dict[str, object]:
+        return asdict(self._parameters)
 
-    @prarmeters.setter
-    def prarmeters(self, params: dict):
+    @parameters.setter
+    def parameters(self, params: dict[str, object]):
         for key, value in params.items():
-            if key not in self._parameters:
+            if key.startswith("_"):
+                print(f"server: Error 'cannot set private parameter '{key}'")
+                continue
+            if not hasattr(self._parameters, key):
                 print(f"server: Error 'got an unexpected keyword parameter '{key}'")
                 continue
-            self._parameters[key] = value
+            setattr(self._parameters, key, value)
 
-    def detect(self, img: cv2.typing.MatLike):
-        scaleFactor = self._parameters["scaleFactor"]
-        minNeighbors = self._parameters["minNeighbors"]
-        faces = self._face_cascade.detectMultiScale(
+    def detect(self, img: cv2.typing.MatLike) -> Sequence[cv2.typing.Rect]:
+        # 使用 OpenCV 进行检测
+        args = Globals.buildArgs(img.shape[1], img.shape[0], self._parameters)
+        return self._cascade.detectMultiScale(img, **args)
+
+
+def loadDetector(name: str) -> Detector:
+    config = Globals.getPreset(name)
+    params = Globals.getParams(name, config)
+    return Detector(config.model, params)
+
+
+def createDetector(
+    name: str,
+    *,
+    model: str,
+    overrides: Optional[CascadePreset] = None,
+) -> Detector:
+    config = Globals.createConfig(model, overrides)
+    params = Globals.getParams(name, config)
+    return Detector(config.model, params)
+
+
+@dataclass
+class BaseObject:
+    x: int
+    y: int
+    w: int
+    h: int
+
+    @property
+    def rect(self) -> tuple[int, int, int, int]:
+        return (self.x, self.y, self.w, self.h)
+
+    def of(self, img: cv2.typing.MatLike) -> cv2.typing.MatLike:
+        return img[self.y : self.y + self.h, self.x : self.x + self.w]
+
+
+@dataclass(kw_only=True)
+class EyeObject(BaseObject):
+    pose: Literal["unknown", "left", "right"] = "unknown"
+
+
+@dataclass(kw_only=True)
+class MouthObject(BaseObject):
+    pose: Literal["smile"] = "smile"
+
+
+@dataclass(kw_only=True)
+class FaceObject(BaseObject):
+    pose: Literal["frontalface", "profileface"] = "frontalface"
+
+    # 子节点
+    eyes: list[EyeObject] = field(default_factory=list)
+    mouths: list[MouthObject] = field(default_factory=list)
+
+
+@dataclass
+class DetectResult:
+    faces: list[FaceObject]
+
+    # 图像元数据
+    width: int
+    height: int
+    source: Optional[str] = None  # 文件路径 或 camera://0 等
+
+
+def doSimpleDetect(img: cv2.typing.MatLike) -> DetectResult:
+    faces = faceDetector.detect(img)
+    return DetectResult(
+        [FaceObject(x, y, w, h) for x, y, w, h in faces],
+        img.shape[1],
+        img.shape[0],
+    )
+
+
+def doCascadeDetect(img: cv2.typing.MatLike) -> DetectResult:
+    faces = faceDetector.detect(img)
+    result = DetectResult(
+        [FaceObject(x, y, w, h) for x, y, w, h in faces],
+        img.shape[1],
+        img.shape[0],
+    )
+
+    for face in result.faces:
+        eyes = eyeDetector.detect(face.of(img))
+        face.eyes = [EyeObject(ex, ey, ew, eh) for ex, ey, ew, eh in eyes]
+    return result
+
+
+@dataclass(frozen=True)
+class RenderConfig:
+    color: tuple[int, int, int] = (255, 255, 0)  # (B, G, R)
+    thickness: int = 2
+
+
+class Renderer:
+    renders: dict[str, RenderConfig] = {
+        "face": RenderConfig(
+            color=(255, 255, 0),
+            thickness=2,
+        ),
+        "eye": RenderConfig(
+            color=(0, 255, 255),
+            thickness=2,
+        ),
+        "mouth": RenderConfig(
+            color=(255, 0, 255),
+            thickness=2,
+        ),
+    }
+    fallback = RenderConfig()
+
+    @staticmethod
+    def drawRect(
+        cfg: str,
+        img: cv2.typing.MatLike,
+        obj: BaseObject,
+        ref: Optional[BaseObject] = None,
+    ) -> None:
+        ox, oy = (0, 0) if ref is None else (ref.x, ref.y)
+        rc = Renderer.renders.get(cfg, Renderer.fallback)
+        cv2.rectangle(
             img,
-            scaleFactor,
-            minNeighbors,
-            flags=cv2.CASCADE_DO_CANNY_PRUNING,
+            (ox + obj.x, oy + obj.y),
+            (ox + obj.x + obj.w, oy + obj.y + obj.h),
+            rc.color,
+            rc.thickness,
         )
-        return faces
+
+    @staticmethod
+    def render(img: cv2.typing.MatLike, result: DetectResult):
+        for face in result.faces:
+            Renderer.drawRect("face", img, face)
+
+            for eye in face.eyes:
+                Renderer.drawRect("eye", img, eye, face)
+
+            for mouth in face.mouths:
+                Renderer.drawRect("mouth", img, mouth, face)
+
+        return img
 
 
-class CameraManager:
+class CameraX:
     _index: int
     _capture: cv2.VideoCapture
     _worker: Callable[[cv2.typing.MatLike], bool]
@@ -211,19 +406,35 @@ class CameraManager:
         self._worker = None
 
 
-detector = FaceDetector()
-camera = CameraManager()
+camera = CameraX()
+
+# 预定义检测器
+faceDetector = loadDetector("face.frontalface")
+eyeDetector = loadDetector("eye.glasses")
+
+
+def destroyAllDetector():
+    global faceDetector, eyeDetector
+    del faceDetector
+    del eyeDetector
+
+
+def getDetector(type: str) -> Detector:
+    mapping = {
+        "face": faceDetector,
+        "eye": eyeDetector,
+    }
+    return mapping.get(type, faceDetector)
 
 
 def release():
     camera.activate(-1)
     cv2.destroyAllWindows()
-    global detector
-    del detector
+    destroyAllDetector()
 
 
-def get_detector() -> FaceDetector:
-    return detector
+def get_detector() -> Detector:
+    return getDetector(Globals.Params.primary)
 
 
 def _resize_image_to_suitable(
@@ -258,28 +469,17 @@ def detect_faces_in_image(img: str | cv2.typing.MatLike):
     camera.activate(-1)  # 关闭摄像头
 
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    faces = detector.detect(gray)
+    result = doCascadeDetect(gray)
 
-    for i, face in enumerate(faces):
-        x, y, w, h = face
-        cv2.rectangle(img, (x, y), (x + w, y + h), (255, 255, 0), 2)
+    for i, face in enumerate(result.faces):
+        x, y, w, h = face.x, face.y, face.w, face.h
         print(f"faces detected: [{i + 1}] {x=}, {y=}, {w=}, {h=}")
 
-        if not hasattr(detector, "eyes"):
-            continue
-
-        eyes = detector.eyes.detect_glasses(gray[y : y + h, x : x + w])
-
-        for j, eye in enumerate(eyes):
-            ex, ey, ew, eh = eye
-            cv2.rectangle(
-                img,
-                (x + ex, y + ey),
-                (x + ex + ew, y + ey + eh),
-                (0, 255, 255),
-                2,
-            )
+        for j, eye in enumerate(face.eyes):
+            ex, ey, ew, eh = eye.x, eye.y, eye.w, eye.h
             print(f"faces detected: [{i + 1}][{j + 1}] {ex=}, {ey=}, {ew=}, {eh=}")
+
+    Renderer.render(img, result)
 
     cv2.namedWindow("faces", cv2.WINDOW_AUTOSIZE)
     cv2.imshow("faces", img)
@@ -297,23 +497,9 @@ def detect_faces_in_video(index: int):
 
     def detect_frame(frame: cv2.typing.MatLike):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        faces = detector.detect(gray)
+        result = doCascadeDetect(gray)
 
-        for x, y, w, h in faces:
-            cv2.rectangle(frame, (x, y), (x + w, y + h), (255, 255, 0), 2)
-
-            if not hasattr(detector, "eyes"):
-                continue
-
-            eyes = detector.eyes.detect_glasses(gray[y : y + h, x : x + w])
-            for ex, ey, ew, eh in eyes:
-                cv2.rectangle(
-                    frame,
-                    (x + ex, y + ey),
-                    (x + ex + ew, y + ey + eh),
-                    (0, 255, 255),
-                    2,
-                )
+        Renderer.render(frame, result)
 
         cv2.imshow("faces", frame)
         if cv2.waitKey(5) > 0:
